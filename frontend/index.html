@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Stripe + Invoice Demo</title>
+</head>
+<body>
+  <h2>Register / Login</h2>
+  <input id="name" placeholder="Name" />
+  <input id="email" placeholder="Email" />
+  <input id="password" placeholder="Password" />
+  <button id="registerBtn">Register</button>
+  <button id="loginBtn">Login</button>
+
+  <div id="orderBox" style="display:none;">
+    <h2>Create Order</h2>
+    <input id="itemName" placeholder="Item name" />
+    <input id="itemPrice" placeholder="Item price" />
+    <button id="createOrderBtn">Create Order</button>
+  </div>
+
+  <pre id="result"></pre>
+
+  <script>
+  const apiBase = "http://localhost:4000/api"; // backend base URL
+
+  const nameEl = document.getElementById("name");
+  const emailEl = document.getElementById("email");
+  const passwordEl = document.getElementById("password");
+  const itemName = document.getElementById("itemName");
+  const itemPrice = document.getElementById("itemPrice");
+
+//   const tokenParam = params.get("token");
+// if (tokenParam) token = tokenParam;
+
+
+  let token = null, orderId = null;
+
+  async function post(url, data, auth = false) {
+    const res = await fetch(apiBase + url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(auth ? { Authorization: "Bearer " + token } : {}),
+      },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  }
+
+  // ✅ Register
+  document.getElementById("registerBtn").onclick = async () => {
+    const res = await post("/register", {
+      name: nameEl.value,
+      email: emailEl.value,
+      password: passwordEl.value
+    });
+    alert(res.message || "Registered successfully! Now login.");
+  };
+
+  // ✅ Login
+  document.getElementById("loginBtn").onclick = async () => {
+    const res = await post("/login", {
+      email: emailEl.value,
+      password: passwordEl.value
+    });
+    if (!res.token) return alert("Login failed!");
+    token = res.token;
+    document.getElementById("orderBox").style.display = "block";
+    alert("Logged in as " + res.user.name);
+  };
+
+  // ✅ Create Order + Stripe Checkout
+  document.getElementById("createOrderBtn").onclick = async () => {
+    const items = [
+      { name: itemName.value, price: parseFloat(itemPrice.value), quantity: 1 },
+    ];
+    const order = await post("/order", { items }, true);
+    if (!order._id) return alert("Order creation failed!");
+    orderId = order._id;
+
+    const session = await fetch(
+      `${apiBase}/order/create-checkout-session/${orderId}`,
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+      }
+    ).then((r) => r.json());
+
+    if (session.url) window.location.href = session.url;
+    else alert("Stripe session creation failed!");
+  };
+
+  // ✅ After Payment (Stripe Redirect)
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("session_id") && params.get("orderId")) {
+    (async () => {
+      const res = await post(
+        "/order/verify-payment",
+        {
+          sessionId: params.get("session_id"),
+          orderId: params.get("orderId"),
+        },
+        true
+      );
+
+      document.getElementById("result").innerText = JSON.stringify(res, null, 2);
+
+      // ✅ Auto-open invoice PDF in new tab
+      // ✅ sahi
+if (res.data && res.data.invoiceUrl) {
+  setTimeout(() => {
+    window.open(res.data.invoiceUrl, "_blank");
+  }, 1000);
+} else {
+  alert("Invoice not found!");
+}
+
+    })();
+  }
+  </script>
+</body>
+</html>
+
+
